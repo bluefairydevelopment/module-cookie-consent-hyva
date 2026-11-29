@@ -7,7 +7,8 @@
  */
 (function (root, factory) {
     'use strict';
-    var api = factory();
+    var api = factory(),
+        register;
 
     if (typeof module === 'object' && module.exports) {
         module.exports = api;
@@ -15,16 +16,23 @@
         root.bfCookieConsent = api;
         // Hyvä's strict CSP runs the Alpine CSP build, where x-data must name a component
         // registered with Alpine.data(). The plain build accepts the same registration.
-        if (typeof root.addEventListener === 'function') {
-            root.addEventListener(
-                'alpine:init',
-                function () {
-                    root.Alpine.data('bfCookieConsent', function () {
-                        return api();
-                    });
-                },
-                { once: true }
-            );
+        register = function (Alpine) {
+            Alpine.data('bfCookieConsent', function () {
+                return api();
+            });
+        };
+        // ALPINE MAY ALREADY HAVE STARTED. This listened for alpine:init and nothing else, so if
+        // a theme or another module loaded Alpine non-deferred in <head>, the event had already
+        // fired, the registration never happened, and under the CSP build x-data="bfCookieConsent"
+        // could not resolve a name outside the data-provider scope - the banner never mounted at
+        // all. Blocking still held (the server emits type="text/plain"), but the visitor had no
+        // way to consent. M2MAP-854, 2026-11-29.
+        if (root.Alpine && typeof root.Alpine.data === 'function') {
+            register(root.Alpine);
+        } else if (typeof root.addEventListener === 'function') {
+            root.addEventListener('alpine:init', function () {
+                register(root.Alpine);
+            }, { once: true });
         }
     }
 })(typeof self !== 'undefined' ? self : this, function () {
@@ -62,7 +70,99 @@
                     self.ready = true;
                     self.sync();
                 });
+                this.manageFocus();
                 return this.initialised;
+            },
+            /**
+             * Move focus into the dialog when it opens, trap Tab while it is open, and let
+             * Escape close the preferences panel.
+             *
+             * DONE IN JAVASCRIPT, NOT IN THE TEMPLATE, ON PURPOSE. Hyvä's strict CSP runs the
+             * Alpine CSP build, which evaluates bare property and method names only - no inline
+             * expressions, and no `@keydown="handler($event)"`. Every attribute in banner.phtml
+             * is a bare name and a test enforces that, so adding behaviour there would either
+             * break the CSP build or weaken the rule. Listeners attached to $el have neither
+             * problem and work identically on Luma, Hyvä and Hyvä strict.
+             *
+             * The banner renders into before.body.end, i.e. last in the DOM, and nothing moved
+             * focus into it: a keyboard visitor Tabbed past the entire page to reach "Reject
+             * all", and a screen-reader user was never told it had appeared. M2MAP-854.
+             */
+            manageFocus: function () {
+                var self = this,
+                    el = this.$el;
+
+                if (!el || typeof el.addEventListener !== 'function') {
+                    return;
+                }
+                if (typeof this.$watch === 'function') {
+                    this.$watch('visible', function (now, was) {
+                        if (now && !was) {
+                            self.focusFirst();
+                        }
+                    });
+                }
+                el.addEventListener('keydown', function (e) {
+                    var items,
+                        first,
+                        last;
+
+                    // Escape closes the PREFERENCES, never the banner: dismissing a consent
+                    // prompt with no answer is consent by omission.
+                    if (e.key === 'Escape' && self.prefsOpen) {
+                        self.ctl.preferencesOpen = false;
+                        self.prefsOpen = false;
+                        self.focusFirst();
+                        e.preventDefault();
+                        return;
+                    }
+                    if (e.key !== 'Tab' || !self.visible) {
+                        return;
+                    }
+                    items = self.focusableItems();
+                    if (!items.length) {
+                        return;
+                    }
+                    first = items[0];
+                    last = items[items.length - 1];
+                    if (e.shiftKey && doc.activeElement === first) {
+                        last.focus();
+                        e.preventDefault();
+                    } else if (!e.shiftKey && doc.activeElement === last) {
+                        first.focus();
+                        e.preventDefault();
+                    }
+                });
+            },
+            /** Focusable elements inside THIS component, in document order. */
+            focusableItems: function () {
+                var el = this.$el;
+
+                if (!el || typeof el.querySelectorAll !== 'function') {
+                    return [];
+                }
+                return Array.prototype.filter.call(
+                    el.querySelectorAll('button, [href], input, select, textarea, [tabindex]'),
+                    function (node) {
+                        return !node.disabled
+                            && node.getAttribute('tabindex') !== '-1'
+                            && !!(node.offsetParent || node.getClientRects().length);
+                    }
+                );
+            },
+            focusFirst: function () {
+                var timer = typeof win.setTimeout === 'function' ? win.setTimeout : setTimeout,
+                    self = this;
+
+                // After Alpine has applied x-show, or the element is still display:none and
+                // .focus() silently does nothing.
+                timer(function () {
+                    var first = self.focusableItems()[0];
+
+                    if (first && typeof first.focus === 'function') {
+                        first.focus();
+                    }
+                }, 0);
             },
             sync: function () {
                 this.visible = this.ctl.bannerVisible;
@@ -104,15 +204,24 @@
                 return !this.prefsOpen;
             },
             customise: function () {
-                var timer = typeof win.setTimeout === 'function' ? win.setTimeout : setTimeout;
+                var timer = typeof win.setTimeout === 'function' ? win.setTimeout : setTimeout,
+                    self = this;
 
+                // Set it on the CONTROLLER, not just locally. sync() overwrites this.prefsOpen
+                // from this.ctl.preferencesOpen on every change, so a local-only flag meant any
+                // emit() between "Customise" and "Save choices" snapped the panel shut and
+                // discarded the visitor's in-progress ticks. Luma always did this correctly.
+                this.ctl.preferencesOpen = true;
                 this.prefsOpen = true;
                 // Customise hides itself once the preferences are open, so keyboard focus moves
                 // to the first choice the visitor can change, after Alpine has shown it.
                 timer(function () {
-                    var box = doc.querySelector
-                        ? doc.querySelector('[data-bf-cc-prefs] input[type="checkbox"]:not([disabled])')
-                        : null;
+                    // Scoped to THIS component's root. A document-wide selector sent focus to
+                    // the wrong banner when two instances were on a page; Luma scopes by #bf-cc.
+                    var root = self.$el && self.$el.querySelector ? self.$el : doc,
+                        box = root.querySelector
+                            ? root.querySelector('[data-bf-cc-prefs] input[type="checkbox"]:not([disabled])')
+                            : null;
 
                     if (box && typeof box.focus === 'function') {
                         box.focus();
@@ -132,7 +241,12 @@
                 this.ctl.reopen();
             },
             showReopen: function () {
-                return this.ready && !this.visible && this.mode !== 'none';
+                // NOT excluded in 'none' mode. "No banner" is the merchant's choice about the
+                // BANNER; it must not also remove the visitor's only way to change their mind.
+                // With `&& this.mode !== 'none'` a rest-of-world visitor got every category
+                // granted on first byte, no banner, and no control on any page. The Luma UI
+                // carried the same defect. M2MAP-854, 2026-11-29.
+                return this.ready && !this.visible;
             }
         };
     };
