@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Development tooling only: this repository's release gate is now part of the package
+  source rather than something each clone had to be given by hand. Nothing changes in the
+  extension a merchant installs — the gate is excluded from the archive.
+
 ## 1.0.2 — 2026-11-29
 
 Part of the adversarial-review cure. Needs `bluefairy/module-cookie-consent` 1.1 or later, which
