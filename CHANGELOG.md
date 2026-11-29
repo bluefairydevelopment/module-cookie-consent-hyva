@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.0.2 — 2026-11-29
+
+Part of the adversarial-review cure. Needs `bluefairy/module-cookie-consent` 1.1 or later, which
+this release now requires: the pair is cured together and the base carries settings this banner's
+behaviour depends on.
+
+### Fixed
+
+- **The banner mounts whichever order the scripts load in.** The component registered itself with
+  Alpine only from the `alpine:init` event, so when a theme or another module loaded Alpine
+  non-deferred in `<head>` the event had already fired, the registration never happened, and under
+  Hyvä's strict CSP build `x-data="bfCookieConsent"` could not resolve the name - the banner never
+  appeared at all. Blocking still held, so no consent was breached: the visitor simply had no way
+  to consent. It now registers immediately when Alpine is already present *and* on the event,
+  because Alpine being defined does not mean Alpine has started; the registration happens once
+  either way.
+- **"Cookie settings" reappears after a choice** on a store where the banner is configured not to
+  show, instead of staying hidden with no way back to the preferences.
+- **Customise opens the preferences panel** on the controller as well as in the component, so the
+  two cannot disagree about whether it is open.
+- **Focus moves into the banner when it appears, stays inside while it is open, and returns to the
+  control that opened the preferences.** Escape closes the preferences panel.
+- **The banner can be finished on a short screen**: it scrolls within the viewport instead of
+  running off it, which on a phone in landscape left "Save choices" unreachable.
+- The component's element lookups are scoped to its own root rather than the whole document, so two
+  banners on one page cannot drive each other.
+
+### Changed
+
+- Requires `bluefairy/module-cookie-consent` ^1.1 (was ^1.0).
+
 ## 1.0.1 — 2026-11-11
 
 ### Changed
