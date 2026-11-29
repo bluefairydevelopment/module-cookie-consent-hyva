@@ -170,6 +170,86 @@ test('registers itself with Alpine.data on alpine:init, for the Alpine CSP build
     expect(typeof data.rejectAll).toBe('function');
 });
 
+/**
+ * The two registration paths, each on its own.
+ *
+ * The test above runs the file in a sandbox where Alpine is ALREADY present, so it cannot tell a
+ * working alpine:init listener from a dead one - the immediate registration would have satisfied
+ * it either way. These two separate the paths: no Alpine at evaluation time (only the listener can
+ * register), and Alpine present with no addEventListener at all (only the immediate call can).
+ * Both paths exist because Alpine being defined does not mean it has started: Hyva loads it
+ * deferred and dispatches alpine:init later. M2MAP-854.
+ */
+function runInSandbox(sandbox) {
+    const vm = require('vm');
+    const fs = require('fs');
+    const src = fs.readFileSync(path.resolve(__dirname, '../../view/frontend/web/js/alpine-consent.js'), 'utf8');
+
+    sandbox.self = sandbox;
+    sandbox.window = sandbox;
+    sandbox.document = sandbox.document || {};
+    vm.runInNewContext(src, sandbox);
+
+    return sandbox;
+}
+
+test('with no Alpine yet, only the alpine:init listener can register - and it does', () => {
+    const listeners = {};
+    const registered = {};
+    const sandbox = runInSandbox({
+        addEventListener: (name, fn, opts) => {
+            listeners[name] = { fn, opts };
+        }
+    });
+
+    expect(typeof sandbox.bfCookieConsent).toBe('function');
+    expect(registered.bfCookieConsent).toBeUndefined();
+    expect(listeners['alpine:init']).toBeDefined();
+    expect(listeners['alpine:init'].opts).toEqual({ once: true });
+
+    // Alpine arrives, then starts.
+    sandbox.Alpine = {
+        data: (name, fn) => {
+            registered[name] = fn;
+        }
+    };
+    listeners['alpine:init'].fn();
+    expect(typeof registered.bfCookieConsent).toBe('function');
+});
+
+test('with Alpine already started and no event API, the immediate registration carries it', () => {
+    const registered = {};
+    runInSandbox({
+        Alpine: {
+            data: (name, fn) => {
+                registered[name] = fn;
+            }
+        }
+    });
+
+    expect(typeof registered.bfCookieConsent).toBe('function');
+});
+
+test('registration happens once, not once per path', () => {
+    const listeners = {};
+    const calls = [];
+    const sandbox = runInSandbox({
+        addEventListener: (name, fn, opts) => {
+            listeners[name] = { fn, opts };
+        },
+        Alpine: {
+            data: (name) => {
+                calls.push(name);
+            }
+        }
+    });
+
+    expect(calls).toEqual(['bfCookieConsent']);
+    listeners['alpine:init'].fn();
+    expect(calls).toEqual(['bfCookieConsent']);
+    expect(typeof sandbox.bfCookieConsent).toBe('function');
+});
+
 test('loop methods read the x-for item from this.category, as the template names them without arguments', async () => {
     const { win, doc } = env();
     const c = factory(win, doc);
