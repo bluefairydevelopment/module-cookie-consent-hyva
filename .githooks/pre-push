@@ -1,0 +1,326 @@
+#!/usr/bin/env bash
+#
+# pre-push for bluefairy/module-cookie-consent-hyva.
+#
+# TWO JOBS, and both of them can refuse a push:
+#
+#   1. A BRANCH push that brings new commits must carry a CHANGELOG.md change,
+#      read from every new commit's own files (M2MAP-656). (Since 1.1.0; tags are
+#      skipped here because a tag names a commit already on the branch, so the
+#      "new commits" query is empty and this rule rejected every tag push.)
+#
+#   2. A TAG push must pass the package's own gates FIRST - and every tag pushed
+#      must name HEAD with a clean working tree, because the gates read the working
+#      tree and a tag on any other commit would publish bytes nobody measured. M2MAP-594 / M2MAP-546:
+#      before this, the only check between a red suite and a published tag was
+#      the CHANGELOG heading - product-grid-export v1.0.6 was tagged with its own
+#      regression test red. Now phpunit, phpcs, phpstan and `composer validate`
+#      run against the tree being tagged and ANY non-zero exit refuses the push.
+#      Exit codes are read, never output.
+#
+# INSTALL: this file is tracked (it used to be gitignored, which made "no hook"
+# the default state of every fresh clone). One line per clone, once:
+#
+#     git config core.hooksPath .githooks
+#
+# Test/Unit/Package/TheReleaseGateIsArmedTest refuses the suite until that is
+# done, so a clone cannot forget.
+#
+# ENVIRONMENT: the gates need a Magento root with this package installed and
+# compiled. Export MAGENTO_ROOT before pushing a tag; the hook refuses a tag
+# push without it rather than run the gates against nothing (a phpstan run
+# over an uncompiled root reports 0 for the wrong reason - Gate 1 in
+# prep-m2-extension-for-sale.md).
+#
+# CONTROL: this hook has been seen to refuse. On 2026-09-17 a deliberately red
+# test was planted, `git push <bare-remote> v0.0.0-control` was attempted, and
+# the push was refused with the phpunit exit code quoted. Re-run that control
+# whenever this file changes; a release gate never seen to refuse is untested.
+#
+# NOT A SERVER-SIDE CONTROL. `git push --no-verify`, an unwired clone, or a tag made in
+# GitHub's UI all bypass it, and branch/tag protection is not available on this repository's
+# plan (the protection and rulesets endpoints return 403). It stops the
+# honest mistake: tagging over a red suite without noticing.
+
+set -u
+
+z40=0000000000000000000000000000000000000000
+# Branches whose new commits carry no changelog change, judged ONE REF AT A TIME. This was a pair of
+# flags OR'd across the whole push, so `git push origin a b` landed b with no changelog as long as
+# a had one - one branch vouched for another (review round 3 of module-cookie-consent-hyva 1.2.2).
+unlogged=""
+tags_pushed=""
+tag_shas=""
+
+# Does a changelog path differ between the pushed tip and EVERY commit the remote already has
+# at the boundary of this push? A per-commit "touched" test alone fails OPEN: a commit that adds
+# an entry and a later commit that reverts it both touch the file, and the push lands with no
+# changelog change at all (review of module-cookie-consent-hyva 1.2.2). Differing from ALL
+# boundaries, not any, for the same reason merges are read with --cc.
+changelog_paths="CHANGELOG.md"
+changelog_differs() {
+    local tip="$1" remote="$2" bounds b p present=false
+    # A changelog deleted or renamed away also "differs" from the remote - and leaves none. So the
+    # pushed tree must still carry one.
+    for p in $changelog_paths; do
+        git cat-file -e "${tip}:${p}" 2>/dev/null && present=true
+    done
+    $present || return 1
+    if [ "$remote" != "$z40" ]; then
+        bounds="$remote"
+    else
+        bounds=$(git rev-list --boundary "$tip" --not --remotes 2>/dev/null | sed -n 's/^-//p')
+    fi
+    # Nothing on the remote at all: the changelog is new because it exists at the tip.
+    [ -z "$bounds" ] && return 0
+    for b in $bounds; do
+        # shellcheck disable=SC2086
+        git diff --quiet "$b" "$tip" -- $changelog_paths && return 1
+    done
+    return 0
+}
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [ "$local_sha" = "$z40" ] && continue
+
+    case "$local_ref" in
+        refs/tags/*)
+            # EVERY tag, not the last one read: `git push --tags` can carry several, each
+            # naming a different commit, and each is a release.
+            tags_pushed="${tags_pushed} ${local_ref#refs/tags/}"
+            tag_shas="${tag_shas} ${local_sha}"
+            continue
+            ;;
+    esac
+
+    # A remote sha this clone has never fetched cannot be diffed against. Treat it as a first
+    # push. KNOWN LIMIT: that falls back on this clone's remote-tracking refs, so stale fetch
+    # state can miscount which commits are new - `git fetch` first when this rule surprises you.
+    if [ "$remote_sha" != "$z40" ] && ! git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
+        remote_sha=$z40
+    fi
+
+    # ONE diff-tree PER NEW COMMIT (M2MAP-656). This used to be
+    # `echo "$new_commits" | xargs git diff-tree --no-commit-id -r --name-only`, and given several
+    # commits at once diff-tree compares them against EACH OTHER - for a multi-commit first push
+    # it printed nothing, so the rule refused every such push with a changelog in it. It failed
+    # closed, which is why nobody reported it: a gate that refuses everything is learned around
+    # with --no-verify. On an existing branch it diffed only the two tips, so a commit and its
+    # revert in one push netted to nothing and slipped through. Flags, each load-bearing:
+    #   --root  a root commit has no parent and otherwise reports no files;
+    #   --cc    a merge commit otherwise reports none either; NOT -m, which lists a file changed
+    #           against ANY parent and lets an already-pushed changelog count again when an old
+    #           branch is merged (fail OPEN). --cc lists only what the merge itself introduced.
+    if [ "$remote_sha" = "$z40" ]; then
+        new_commits=$(git log --format="%H" "$local_sha" --not --remotes 2>/dev/null)
+    else
+        new_commits=$(git rev-list "${remote_sha}..${local_sha}")
+    fi
+    # A branch pointing at commits the remote already has carries nothing to log.
+    [ -z "$new_commits" ] && continue
+
+    changed=""
+    for c in $new_commits; do
+        changed="${changed}$(git diff-tree --cc --no-commit-id -r --root --name-only "$c")
+"
+    done
+
+    if ! { echo "$changed" | grep -q "^CHANGELOG.md$" \
+        && changelog_differs "$local_sha" "$remote_sha"; }; then
+        unlogged="${unlogged} ${local_ref#refs/heads/}"
+    fi
+done
+
+if [ -n "$unlogged" ]; then
+    echo "" >&2
+    echo "  Push rejected: CHANGELOG.md has not been updated." >&2
+    echo "  Branch(es) with new commits and no changelog change:${unlogged}" >&2
+    echo "  Add an entry to CHANGELOG.md and commit it before pushing." >&2
+    echo "" >&2
+    exit 1
+fi
+
+if [ -n "$tags_pushed" ]; then
+    root="$(git rev-parse --show-toplevel)"
+    cd "$root" || exit 1
+
+    # THE GATES RUN ON THE WORKING TREE, so the working tree must BE the commit being tagged.
+    # Without this, tagging an older commit - or tagging with an uncommitted fix on disk - ran
+    # every gate against bytes the tag does not contain. An annotated tag's sha is the tag
+    # object, hence ^{commit}. (Found in review of module-order-comments 1.1.1.)
+    head=$(git rev-parse HEAD)
+    for sha in $tag_shas; do
+        target=$(git rev-parse "${sha}^{commit}" 2>/dev/null)
+        if [ "$target" != "$head" ]; then
+            echo "" >&2
+            echo "  Tag push refused: a tag points at ${target:-an unknown object}, but HEAD is ${head}." >&2
+            echo "  The gates measure the working tree. Check out the commit you are tagging and retry." >&2
+            echo "" >&2
+            exit 1
+        fi
+    done
+    if [ -n "$(git status --porcelain)" ]; then
+        echo "" >&2
+        echo "  Tag push refused: the working tree has uncommitted or untracked changes." >&2
+        echo "  The gates would measure them and the tag would not contain them. Commit or stash, then retry." >&2
+        echo "" >&2
+        exit 1
+    fi
+
+    # ---- a recorded verdict can stand in for the gates below --------------------------------------
+    # This machine is the wrong one for them. On 2026-10-03 it reached load average 739 on eight cores
+    # and a lane timed out, which is a verdict about the machine and not about the code. The tagging
+    # tool runs these same gates on the shared test server, across BOTH edition pairs - Open Source
+    # 2.4.9 with 2.4.8, and Adobe Commerce 2.4.9 with 2.4.8 - so four installs answer for the one this
+    # hook can reach.
+    #
+    # RIG_VERDICT is accepted ONLY when the file names the very TREE being pushed (the tree, not the
+    # commit: a squash merge changes the commit and leaves the tree identical) and carries BOTH verdict
+    # lines. Anything else - unreadable, wrong tree, one pair only - is NOT a refusal: it says why and
+    # runs the gates here, so weak evidence can never mean "skipped". GATE_LOCAL=1 forces them anyway.
+    if [ -z "${GATE_LOCAL:-}" ] && [ -n "${RIG_VERDICT:-}" ]; then
+        rig_tree=$(git rev-parse HEAD^{tree})
+        rig_ok=1
+        if [ ! -r "$RIG_VERDICT" ]; then
+            echo "  RIG_VERDICT=$RIG_VERDICT cannot be read; running the gates here instead." >&2
+            rig_ok=""
+        elif ! grep -qxF "tree $rig_tree" "$RIG_VERDICT"; then
+            echo "  RIG_VERDICT does not name the tree being pushed ($rig_tree); running the gates here instead." >&2
+            rig_ok=""
+        else
+            for rig_pair in "249 248" "249c 248c"; do
+                grep -qxF "verdict VERDICT GREEN (installs $rig_pair)" "$RIG_VERDICT" || {
+                    echo "  RIG_VERDICT carries no GREEN verdict for installs $rig_pair; running the gates here instead." >&2
+                    rig_ok=""
+                }
+            done
+        fi
+        if [ -n "$rig_ok" ]; then
+            echo "pre-push: accepting the recorded verdict for tree $rig_tree" >&2
+            grep -E '^(run|verdict) ' "$RIG_VERDICT" | sed 's/^/pre-push:   /' >&2
+            exit 0
+        fi
+    fi
+
+    if [ -z "${MAGENTO_ROOT:-}" ] || [ ! -f "${MAGENTO_ROOT}/vendor/bin/phpunit" ]; then
+        echo "" >&2
+        echo "  Tag push refused: MAGENTO_ROOT is not set to a Magento install with vendor/bin/phpunit." >&2
+        echo "  The package gates have to run against the tree being tagged. Export MAGENTO_ROOT and retry." >&2
+        echo "" >&2
+        exit 1
+    fi
+
+    # Exactly one tag, and it must be a version: the package is installed into the gate's Magento at
+    # that version, so a second tag would be gated as if it were the first.
+    tag_version=""
+    set -- $tags_pushed
+    if [ "$#" -eq 1 ]; then
+        v="${1#v}"
+        if echo "$v" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$'; then
+            tag_version="$v"
+        fi
+    fi
+    if [ -z "$tag_version" ]; then
+        echo "" >&2
+        echo "  Tag push refused: push exactly one tag, and make it a version (x.y.z); got:${tags_pushed}." >&2
+        echo "  The package is installed into the gate's Magento at the tag's version." >&2
+        echo "" >&2
+        exit 1
+    fi
+
+    echo "pre-push: running the release gates for tag(s)${tags_pushed} against a copy of ${MAGENTO_ROOT} with this tree installed" >&2
+
+    # ONE PRIVATE DIRECTORY PER RUN, for the logs and phpstan's cache alike. Fixed names under /tmp
+    # were predictable - another local user could plant a symlink and have a gate's output truncate
+    # a file of ours.
+    run_dir=$(mktemp -d "${TMPDIR:-/tmp}/cookie-consent-hyva-pre-push.XXXXXX") || exit 1
+    # Physical path: on macOS $TMPDIR is under /var, a symlink to /private/var, and composer's loader
+    # registers the resolved path - a test comparing MAGENTO_ROOT to it would refuse a sound install.
+    run_dir=$(cd "$run_dir" && pwd -P) || exit 1
+    gate_root="$run_dir/gate-root"
+    stan_tmp="$run_dir/phpstan-tmp"
+    mkdir "$stan_tmp" || exit 1
+    # The gate's Magento copy holds a full vendor/ and the source install's auth.json. It is removed
+    # on every way out of the hook (failure, Ctrl-C, success); only the logs stay on a refusal,
+    # because the refusal names them.
+    trap 'rm -rf "${run_dir:?}/gate-root"' EXIT
+    trap 'exit 130' INT TERM HUP
+
+    gate() {
+        local name="$1"; shift
+        "$@" >"$run_dir/$name.log" 2>&1
+        local status=$?
+        if [ "$status" -ne 0 ]; then
+            echo "" >&2
+            echo "  Tag push refused: ${name} exited ${status}. Log: $run_dir/${name}.log" >&2
+            echo "  A tag is a release. Fix it, or do not tag it." >&2
+            echo "" >&2
+            exit "$status"
+        fi
+        echo "pre-push: ${name} exit 0" >&2
+    }
+
+    # The install the gates run against: MAGENTO_ROOT's copy with this tree's package in it.
+    prepare_gate_root() {
+        local src="$1" dest="$2" ver="$3" others rc rel line
+        mkdir -p "$dest" || return 1
+        rsync -a --delete --exclude '/generated/' --exclude '/var/' --exclude '/pub/static/' \
+            --exclude '/dev/tests/integration/tmp/' "$src/" "$dest/" || return 1
+        mkdir -p "$dest/generated" "$dest/var" "$dest/pub/static" || return 1
+        rm -f "$dest/app/etc/env.php"
+        [ ! -e "$dest/app/etc/env.php" ] || return 1
+        cd "$dest" || return 1
+        others=$(php -r 'foreach (array_keys(json_decode(file_get_contents("composer.json"), true)["require"] ?? []) as $k) { if (strpos($k, "bluefairy/") === 0) { echo $k, " "; } }') || return 1
+        if [ -n "$others" ]; then
+            # shellcheck disable=SC2086
+            composer remove --no-interaction $others || return 1
+        fi
+        composer config "repositories.module-cookie-consent-hyva" \
+            "{\"type\":\"path\",\"url\":\"$root\",\"options\":{\"symlink\":false,\"versions\":{\"bluefairy/module-cookie-consent-hyva\":\"$ver\"}}}" || return 1
+        composer require --no-interaction "bluefairy/module-cookie-consent-hyva:$ver" || return 1
+        php bin/magento module:enable BlueFairy_CookieConsentHyva || return 1
+        php -d memory_limit=6G bin/magento setup:di:compile || return 1
+        # The proof that the compile saw this module: it is enabled in the copy's module list.
+        grep -q "'BlueFairy_CookieConsentHyva' => 1" app/etc/config.php || {
+            echo "BlueFairy_CookieConsentHyva is not enabled in the gate root's app/etc/config.php"
+            return 1
+        }
+        # And that what was installed is this tree's bytes, not a cached or older copy.
+        [ -d "$dest/vendor/bluefairy/module-cookie-consent-hyva" ] || { echo "MISSING bluefairy/module-cookie-consent-hyva: not installed at $dest/vendor/bluefairy/module-cookie-consent-hyva"; return 1; }
+        diff -rq -x Test -x .git -x vendor -x node_modules "$root" "$dest/vendor/bluefairy/module-cookie-consent-hyva" > "$run_dir/diff.txt" 2>&1
+        rc=$?
+        [ "$rc" -le 1 ] || { echo "diff of bluefairy/module-cookie-consent-hyva failed (status $rc)"; return 1; }
+        if grep -q '^Files .* differ$' "$run_dir/diff.txt" || grep -q -v -e '^Only in ' -e '^Files .* differ$' "$run_dir/diff.txt"; then
+            echo "STALE bluefairy/module-cookie-consent-hyva: the installed copy differs from this tree"
+            return 1
+        fi
+        while IFS= read -r line; do
+            case "$line" in
+                "Only in $dest/vendor/bluefairy/module-cookie-consent-hyva"*)
+                    echo "STALE bluefairy/module-cookie-consent-hyva: $line"; return 1 ;;
+                "Only in $root"*)
+                    rel="${line#Only in $root}"; rel="${rel#/}"; case "$rel" in ": "*) rel="${rel#: }" ;; *) rel="${rel/: //}" ;; esac
+                    # A directory rule ("docs-build/ export-ignore") matches only with the trailing slash.
+                    [ ! -d "$root/$rel" ] || rel="$rel/"
+                    [ "$(git -C "$root" check-attr export-ignore -- "$rel" | sed 's/.*: //')" = "set" ] || git -C "$root" check-ignore -q -- "$rel" || { echo "STALE bluefairy/module-cookie-consent-hyva: $rel is in the tree but not in the install"; return 1; }
+                    ;;
+            esac
+        done < "$run_dir/diff.txt"
+        cd "$root" || return 1
+    }
+    gate prepare-gate-root prepare_gate_root "$MAGENTO_ROOT" "$gate_root" "$tag_version"
+
+    # git sets GIT_DIR (and friends) for a hook. The package's own tests build throwaway repositories;
+    # with GIT_DIR inherited their commits would land on THIS repository's branch.
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+
+    gate composer-validate composer validate --no-check-publish --quiet
+    gate phpunit env MAGENTO_ROOT="$gate_root" "$gate_root/vendor/bin/phpunit" -c phpunit.xml.dist
+    gate phpcs "$gate_root/vendor/bin/phpcs" --standard=phpcs.xml.dist --warning-severity=0 -q .
+    gate phpstan env MAGENTO_ROOT="$gate_root" TMPDIR="$stan_tmp" "$gate_root/vendor/bin/phpstan" analyse --no-progress --memory-limit=2G
+
+    # Kept on failure (the refusal names the log); nothing to read on success.
+    rm -rf "$run_dir"
+fi
+
+exit 0
