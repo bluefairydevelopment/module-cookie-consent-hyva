@@ -8,7 +8,8 @@
 (function (root, factory) {
     'use strict';
     var api = factory(),
-        register;
+        register,
+        done = false;
 
     if (typeof module === 'object' && module.exports) {
         module.exports = api;
@@ -17,6 +18,10 @@
         // Hyvä's strict CSP runs the Alpine CSP build, where x-data must name a component
         // registered with Alpine.data(). The plain build accepts the same registration.
         register = function (Alpine) {
+            if (done || !Alpine || typeof Alpine.data !== 'function') {
+                return;
+            }
+            done = true;
             Alpine.data('bfCookieConsent', function () {
                 return api();
             });
@@ -27,12 +32,22 @@
         // could not resolve a name outside the data-provider scope - the banner never mounted at
         // all. Blocking still held (the server emits type="text/plain"), but the visitor had no
         // way to consent. M2MAP-854, 2026-11-29.
-        if (root.Alpine && typeof root.Alpine.data === 'function') {
-            register(root.Alpine);
-        } else if (typeof root.addEventListener === 'function') {
-            root.addEventListener('alpine:init', function () {
-                register(root.Alpine);
-            }, { once: true });
+        // BOTH PATHS, NOT ONE OR THE OTHER. The first attempt at this fix made them exclusive -
+        // register now if Alpine is here, otherwise listen - and the suite caught it: Alpine being
+        // present when this file evaluates does NOT mean it has started. Hyva loads Alpine
+        // deferred and dispatches alpine:init later, so `window.Alpine` can already be an object
+        // whose plugins have not run, and registering against it is not guaranteed to survive
+        // into the started instance. register() is idempotent, so doing both costs nothing and
+        // the banner mounts whichever order the two scripts happen to load in.
+        register(root.Alpine);
+        if (typeof root.addEventListener === 'function') {
+            root.addEventListener(
+                'alpine:init',
+                function () {
+                    register(root.Alpine);
+                },
+                { once: true }
+            );
         }
     }
 })(typeof self !== 'undefined' ? self : this, function () {
@@ -103,9 +118,7 @@
                     });
                 }
                 el.addEventListener('keydown', function (e) {
-                    var items,
-                        first,
-                        last;
+                    var items, first, last;
 
                     // Escape closes the PREFERENCES, never the banner: dismissing a consent
                     // prompt with no answer is consent by omission.
@@ -144,9 +157,11 @@
                 return Array.prototype.filter.call(
                     el.querySelectorAll('button, [href], input, select, textarea, [tabindex]'),
                     function (node) {
-                        return !node.disabled
-                            && node.getAttribute('tabindex') !== '-1'
-                            && !!(node.offsetParent || node.getClientRects().length);
+                        return (
+                            !node.disabled &&
+                            node.getAttribute('tabindex') !== '-1' &&
+                            !!(node.offsetParent || node.getClientRects().length)
+                        );
                     }
                 );
             },
