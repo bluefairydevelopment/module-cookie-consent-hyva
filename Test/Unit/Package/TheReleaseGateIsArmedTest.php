@@ -37,6 +37,7 @@ class TheReleaseGateIsArmedTest extends TestCase
     {
         $out = [];
         $status = 0;
+        // phpcs:ignore Magento2.Security.InsecureFunction.FoundWithAlternative -- a unit test has no object manager, so \Magento\Framework\Shell is not available here; every argument below is escapeshellarg'd and none comes from outside this file.
         exec('cd ' . escapeshellarg(self::root()) . ' && git ' . $args . ' 2>&1', $out, $status);
         if ($status !== 0) {
             throw new RuntimeException("git {$args} exited {$status}: " . implode("\n", $out));
@@ -110,6 +111,7 @@ class TheReleaseGateIsArmedTest extends TestCase
     public function testThisCloneIsWiredToTheHook(): void
     {
         $out = [];
+        // phpcs:ignore Magento2.Security.InsecureFunction.FoundWithAlternative -- a unit test has no object manager, so \Magento\Framework\Shell is not available here; every argument below is escapeshellarg'd and none comes from outside this file.
         exec('cd ' . escapeshellarg(self::root()) . ' && git config core.hooksPath 2>/dev/null', $out);
         self::assertSame(
             '.githooks',
@@ -309,6 +311,7 @@ class TheReleaseGateIsArmedTest extends TestCase
 
         $out = [];
         $status = 0;
+        // phpcs:ignore Magento2.Security.InsecureFunction.FoundWithAlternative -- a unit test has no object manager, so \Magento\Framework\Shell is not available here; every argument below is escapeshellarg'd and none comes from outside this file.
         exec('bash -c ' . escapeshellarg($script), $out, $status);
         $stderr = '';
         if (is_file($err)) {
