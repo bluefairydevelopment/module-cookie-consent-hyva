@@ -13,3 +13,12 @@ jest.config.js export-ignore
 package.json export-ignore
 package-lock.json export-ignore
 .cache/ export-ignore
+
+# Ours, not the merchant's: our ignore rules, our formatter config, our Marketplace
+# listing copy and our own record of having reviewed the shipped images. A buyer who
+# installs this package receives none of it. Anchored with a leading slash where the
+# path is inside a directory: an unanchored `docs/...` also matches `<Package>/docs/...`
+# in a multi-package repository, which silently dropped 15 files from Mega Menu once.
+.gitignore export-ignore
+.prettierrc export-ignore
+/docs/images/REVIEWED.md export-ignore

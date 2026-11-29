@@ -69,6 +69,15 @@ $positionClass = $positions[$config['position']] ?? $positions['bottom'];
             </div>
         </div>
     </div>
-    <button type="button" x-show="showReopen" x-cloak @click="reopen"
-            class="fixed z-40 left-3 bottom-3 text-xs btn"><?= $escaper->escapeHtml(__('Cookie settings')) ?></button>
+    <!--
+        THE SAME CONTROL AS LUMA'S, AND DELIBERATELY NOT THE THEME'S BUTTON.
+        It carried `btn`, so it took whatever this store makes a button look like - which on a
+        light homepage is often near-invisible, and this is the control a visitor uses to WITHDRAW
+        consent. bf-cc-reopen is defined once, in the base module's css/reopen.css, and brings its
+        own colours so it reads on a white page, a dark page or a photograph.
+    -->
+    <link rel="stylesheet" href="<?= $escaper->escapeUrl($block->getViewFileUrl('BlueFairy_CookieConsent::css/reopen.css')) ?>">
+    <button type="button" x-show="showReopen" x-cloak @click="reopen" class="bf-cc-reopen"
+            aria-label="<?= $escaper->escapeHtmlAttr(__('Cookie settings')) ?>"
+            title="<?= $escaper->escapeHtmlAttr(__('Cookie settings')) ?>"><svg class="bf-cc-reopen__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M20.75 9.163A9.2 9.2 0 1 1 14.84 3.248A4.3 4.3 0 0 0 20.75 9.163ZM7.85 9.6a1.15 1.15 0 1 0 2.3 0 1.15 1.15 0 1 0-2.3 0zM7.55 15.0a1.15 1.15 0 1 0 2.3 0 1.15 1.15 0 1 0-2.3 0zM12.25 14.2a1.15 1.15 0 1 0 2.3 0 1.15 1.15 0 1 0-2.3 0zM14.45 17.2a1.15 1.15 0 1 0 2.3 0 1.15 1.15 0 1 0-2.3 0z"/></svg><span class="bf-cc-reopen__label"><?= $escaper->escapeHtml(__('Cookie settings')) ?></span></button>
 </div>
