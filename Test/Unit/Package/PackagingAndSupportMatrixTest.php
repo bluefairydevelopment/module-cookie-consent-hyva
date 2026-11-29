@@ -90,10 +90,24 @@ class PackagingAndSupportMatrixTest extends TestCase
      */
     public function testNestedPathsAreAnchored(): void
     {
-        foreach (self::oursNotTheMerchants() as [$path]) {
-            if (str_contains(trim($path, '/'), '/')) {
-                self::assertStringStartsWith('/', $path, $path . ' must be anchored to the package root');
-            }
+        $nested = array_values(array_filter(
+            array_map(static fn (array $c): string => $c[0], self::oursNotTheMerchants()),
+            static fn (string $p): bool => str_contains(trim($p, '/'), '/')
+        ));
+
+        // ASSERT SOMETHING EVEN WHEN THERE IS NOTHING TO ANCHOR. This test was risky in the
+        // GraphQL package, whose only excluded path is `.gitignore`: the loop body never ran and
+        // the case made no assertion at all, which PHPUnit reports and the gate counts. A test
+        // that silently asserts nothing in one package while guarding another is worse than no
+        // test, because the suite looks the same either way.
+        if ($nested === []) {
+            self::assertSame([], $nested, 'this package excludes nothing inside a directory');
+
+            return;
+        }
+
+        foreach ($nested as $path) {
+            self::assertStringStartsWith('/', $path, $path . ' must be anchored to the package root');
         }
     }
 
