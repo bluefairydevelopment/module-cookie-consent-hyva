@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- The **Change cookie preferences** button on the Cookie Policy table now works on Hyvä.
+  It did nothing, because the listener for it ships with the Luma banner, which a Hyvä
+  storefront does not load. The corner **Cookie settings** button was not affected.
+
 ### Changed
 
 - Development tooling only: this repository's release gate is now part of the package
