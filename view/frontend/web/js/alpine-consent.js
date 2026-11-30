@@ -86,7 +86,29 @@
                     self.sync();
                 });
                 this.manageFocus();
+                this.listenForReopen();
                 return this.initialised;
+            },
+            /**
+             * Open the preferences from a control OUTSIDE this component: any element carrying
+             * data-bf-cc="reopen", which is what the Cookie Policy table widget prints.
+             *
+             * The core module handles that attribute in consent-ui.js, the Luma view, which a
+             * Hyvä storefront does not load. Without this the button on the policy page - the
+             * page that exists so a visitor can change their mind - did nothing.
+             */
+            listenForReopen: function () {
+                var self = this;
+
+                if (typeof doc.addEventListener !== 'function') {
+                    return;
+                }
+                doc.addEventListener('click', function (e) {
+                    if (e.target && e.target.closest && e.target.closest('[data-bf-cc="reopen"]')) {
+                        e.preventDefault();
+                        self.reopen();
+                    }
+                });
             },
             /**
              * Move focus into the dialog when it opens, trap Tab while it is open, and let

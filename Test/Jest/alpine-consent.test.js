@@ -278,3 +278,49 @@ test('every method the template names exists on the component', () => {
     expect(names.length).toBeGreaterThanOrEqual(9);
     names.forEach((n) => expect([n, typeof c[n]]).toEqual([n, typeof c[n] === 'boolean' ? 'boolean' : 'function']));
 });
+
+describe('the Cookie Policy table button (data-bf-cc="reopen") on Hyva', () => {
+    // consent-ui.js carries the delegated listener on Luma; Hyva does not load it, so until
+    // 1.0.3 the policy page's "Change cookie preferences" button did nothing.
+    async function mounted() {
+        document.body.innerHTML =
+            '<div class="bf-cc-table"><button type="button" data-bf-cc="reopen"><span>Change</span></button></div>' +
+            '<button type="button" id="other">Other</button>';
+        const { win } = env();
+        // A fresh document per test: listeners added by one component must not reach the next.
+        const doc = document.implementation.createHTMLDocument('policy');
+        doc.body.innerHTML = document.body.innerHTML;
+        const c = factory(win, doc);
+        await c.init();
+        await c.rejectAll();
+        expect(c.visible).toBe(false);
+        return { c, doc };
+    }
+
+    test('opens the preferences again', async () => {
+        const { c, doc } = await mounted();
+        doc.querySelector('[data-bf-cc="reopen"]').click();
+        expect(c.visible).toBe(true);
+        expect(c.prefsOpen).toBe(true);
+    });
+
+    test('also when the click lands on an element inside the button', async () => {
+        const { c, doc } = await mounted();
+        doc.querySelector('[data-bf-cc="reopen"] span').click();
+        expect(c.visible).toBe(true);
+    });
+
+    test('leaves every other click alone', async () => {
+        const { c, doc } = await mounted();
+        doc.getElementById('other').click();
+        expect(c.visible).toBe(false);
+    });
+
+    test('is listened for once, however often Alpine calls init()', async () => {
+        const { c, doc } = await mounted();
+        await c.init();
+        const reopen = jest.spyOn(c, 'reopen');
+        doc.querySelector('[data-bf-cc="reopen"]').click();
+        expect(reopen).toHaveBeenCalledTimes(1);
+    });
+});
