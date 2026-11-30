@@ -1,6 +1,6 @@
 # BlueFairy Cookie Consent for Hyvä: Features
 
-Included with BlueFairy Cookie Consent ($25).
+Included with BlueFairy Cookie Consent.
 
 - Alpine.js banner and preferences centre, no RequireJS, jQuery or Knockout.
 - Reject all as prominent as Accept all; Customise with per-category switches.

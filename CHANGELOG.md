@@ -14,9 +14,8 @@
 
 ## 1.0.2 — 2026-11-29
 
-Part of the adversarial-review cure. Needs `bluefairy/module-cookie-consent` 1.1 or later, which
-this release now requires: the pair is cured together and the base carries settings this banner's
-behaviour depends on.
+Requires `bluefairy/module-cookie-consent` 1.1 or later: the base module carries settings this
+banner's behaviour depends on.
 
 ### Fixed
 
