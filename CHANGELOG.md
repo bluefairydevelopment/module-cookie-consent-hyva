@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.3 — 2026-11-30
 
 ### Fixed
 
@@ -10,9 +10,7 @@
 
 ### Changed
 
-- Development tooling only: this repository's release gate is now part of the package
-  source rather than something each clone had to be given by hand. Nothing changes in the
-  extension a merchant installs — the gate is excluded from the archive.
+- The documented PHP support now matches the package requirement: PHP 8.3, 8.4 or 8.5.
 
 ## 1.0.2 — 2026-11-29
 
