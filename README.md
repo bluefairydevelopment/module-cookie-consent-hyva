@@ -26,7 +26,7 @@ Works with Hyvä's strict CSP mode as well as the default one: the component is 
 has no inline script.
 
 Included with a BlueFairy Cookie Consent purchase (`bluefairy/module-cookie-consent`), which it
-requires. Magento Open Source 2.4.8 or later, PHP 8.3 or later, Hyvä theme module 1.5 or later.
+requires. Magento Open Source 2.4.8 or later, PHP 8.3, 8.4 or 8.5, Hyvä theme module 1.5 or later.
 
 ## Screenshots
 

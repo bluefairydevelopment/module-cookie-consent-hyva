@@ -51,7 +51,7 @@ class TheReleaseGateIsArmedTest extends TestCase
         self::assertSame(
             '.githooks/pre-push',
             trim($tracked),
-            '.githooks/pre-push is not tracked. It was gitignored until 1.2.0, which is why a '
+            '.githooks/pre-push is not tracked. It used to be gitignored, which is why a '
             . 'fresh clone had no release gate at all.'
         );
         self::assertTrue(is_executable(self::root() . '/.githooks/pre-push'), 'the hook is not executable, so git will not run it');
