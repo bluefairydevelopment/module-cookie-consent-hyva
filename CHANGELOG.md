@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Development tooling only: the versions of the JavaScript test tools are now pinned, so every
+  release check runs the same ones. Nothing changes in the extension a merchant installs.
+
 ## 1.0.3 — 2026-11-30
 
 ### Fixed
