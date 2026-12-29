@@ -8,9 +8,14 @@ Consent Mode updates) are made by the core module's engine; this package is only
 
 ## Install
 
+This companion is free and on public Packagist. The core module it extends,
+`bluefairy/module-cookie-consent`, is a paid extension. Install it first, from
+wherever you bought it: your Private Packagist repository, or the Adobe Commerce Marketplace with your
+Marketplace access keys. Without that, `composer require` stops because it cannot find the package.
+
 ```bash
 composer require bluefairy/module-cookie-consent-hyva
-php bin/magento module:enable BlueFairy_CookieConsentHyva
+php bin/magento module:enable BlueFairy_CookieConsent BlueFairy_CookieConsentHyva
 php bin/magento setup:upgrade
 php -d memory_limit=2G bin/magento setup:di:compile
 ```
