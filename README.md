@@ -8,14 +8,31 @@ Consent Mode updates) are made by the core module's engine; this package is only
 
 ## Install
 
-```
+```bash
 composer require bluefairy/module-cookie-consent-hyva
-bin/magento module:enable BlueFairy_CookieConsentHyva
-bin/magento setup:upgrade
+php bin/magento module:enable BlueFairy_CookieConsentHyva
+php bin/magento setup:upgrade
+php -d memory_limit=2G bin/magento setup:di:compile
 ```
 
-Then rebuild your Hyvä theme's CSS (`npm run build` in the theme's `web/tailwind` directory):
-the module registers its templates with Hyvä's Tailwind config generator.
+Then rebuild your Hyvä theme's CSS: the module registers its templates with Hyvä's Tailwind config
+generator. Run your theme's build
+command, for example `npm run build`, in the theme's `web/tailwind` directory:
+
+```bash
+php bin/magento hyva:config:generate
+cd app/design/frontend/<Vendor>/<theme>/web/tailwind
+npm run build
+```
+
+Deploy static content after the stylesheet has been rebuilt, never before: in production mode the store
+serves the deployed copy. Back in the Magento project root:
+
+```bash
+# Production mode only
+php bin/magento setup:static-content:deploy
+php bin/magento cache:flush
+```
 
 The banner uses the theme's `btn` and `btn-primary` classes, with Reject and Accept styled the same.
 Customise hides itself once the preferences are open and moves keyboard focus to the first

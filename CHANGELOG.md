@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Documentation
+
+- The installation steps now rebuild the theme stylesheet before static content is deployed. In production
+  mode a store that deploys first keeps serving the old stylesheet.
+- They also compile dependency injection and flush the cache, which they left out.
+
 ### Changed
 
 - Development tooling only: the versions of the JavaScript test tools are now pinned, so every
