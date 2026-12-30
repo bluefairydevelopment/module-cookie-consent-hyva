@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Documentation
+
+- The installation steps say first that the core module is a paid extension and where to get it, and they enable it
+  together with this package. Enabling this package alone is refused by Magento while the core is not enabled.
+- The installation steps now rebuild the theme stylesheet before static content is deployed. In production
+  mode a store that deploys first keeps serving the old stylesheet.
+- They also compile dependency injection and flush the cache, which they left out.
+
 ### Changed
 
 - Development tooling only: the versions of the JavaScript test tools are now pinned, so every
